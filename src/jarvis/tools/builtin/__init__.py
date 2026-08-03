@@ -22,6 +22,8 @@ from .system_desktop import (
 )
 from .file_search import FileSearchTool
 from .shell_run import ShellRunTool
+from .input_control import MediaControlTool, TypeTextTool
+from .system_session import SystemPowerTool, SystemSettingsTool
 
 # Import supporting functions that may still be used elsewhere
 
@@ -43,4 +45,8 @@ __all__ = [
     'WindowControlTool',
     'ProcessControlTool',
     'ShellRunTool',
+    'MediaControlTool',
+    'TypeTextTool',
+    'SystemPowerTool',
+    'SystemSettingsTool',
 ]

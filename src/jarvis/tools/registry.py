@@ -28,6 +28,8 @@ from .builtin.system_desktop import (
 )
 from .builtin.file_search import FileSearchTool
 from .builtin.shell_run import ShellRunTool
+from .builtin.input_control import MediaControlTool, TypeTextTool
+from .builtin.system_session import SystemPowerTool, SystemSettingsTool
 from .types import ToolExecutionResult
 from ..config import Settings
 from .external.mcp_client import MCPClient
@@ -54,6 +56,10 @@ BUILTIN_TOOLS = {
     "windowControl": WindowControlTool(),
     "processControl": ProcessControlTool(),
     "shellRun": ShellRunTool(),
+    "mediaControl": MediaControlTool(),
+    "typeText": TypeTextTool(),
+    "systemPower": SystemPowerTool(),
+    "systemSettings": SystemSettingsTool(),
 }
 
 # Global MCP tools cache

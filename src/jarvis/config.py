@@ -280,6 +280,9 @@ class Settings:
     file_search_roots: list[str]
     file_index_enabled: bool
     require_destructive_confirm: bool
+    require_privileged_confirm: bool
+    spoken_confirm_enabled: bool
+    spoken_confirm_ttl_sec: float
     app_aliases: Dict[str, Any]
     shell_allowed_roots: list[str]
     shell_allowed_commands: list[str]
@@ -663,6 +666,11 @@ def get_default_config() -> Dict[str, Any]:
         "file_search_roots": [],  # empty = home + Downloads/Documents/Desktop + D:\Projects if present
         "file_index_enabled": True,
         "require_destructive_confirm": True,
+        # Admin / firewall / elevation / registry / identity changes need confirm=true
+        "require_privileged_confirm": True,
+        # Spoken double-confirm: yes/no voice approval before high-risk work
+        "spoken_confirm_enabled": True,
+        "spoken_confirm_ttl_sec": 120.0,
         "app_aliases": {},  # {"my editor": "C:/Path/To/Code.exe"}
         "shell_allowed_roots": [],  # empty = same as file_search_roots
         "shell_allowed_commands": [],  # extra allowlisted command basenames
@@ -894,6 +902,9 @@ def load_settings() -> Settings:
     file_search_roots = _ensure_list(merged.get("file_search_roots"))
     file_index_enabled = bool(merged.get("file_index_enabled", True))
     require_destructive_confirm = bool(merged.get("require_destructive_confirm", True))
+    require_privileged_confirm = bool(merged.get("require_privileged_confirm", True))
+    spoken_confirm_enabled = bool(merged.get("spoken_confirm_enabled", True))
+    spoken_confirm_ttl_sec = float(merged.get("spoken_confirm_ttl_sec", 120.0))
     app_aliases = _ensure_dict(merged.get("app_aliases"))
     shell_allowed_roots = _ensure_list(merged.get("shell_allowed_roots"))
     shell_allowed_commands = _ensure_list(merged.get("shell_allowed_commands"))
@@ -1047,6 +1058,9 @@ def load_settings() -> Settings:
         file_search_roots=file_search_roots,
         file_index_enabled=file_index_enabled,
         require_destructive_confirm=require_destructive_confirm,
+        require_privileged_confirm=require_privileged_confirm,
+        spoken_confirm_enabled=spoken_confirm_enabled,
+        spoken_confirm_ttl_sec=spoken_confirm_ttl_sec,
         app_aliases=app_aliases,
         shell_allowed_roots=shell_allowed_roots,
         shell_allowed_commands=shell_allowed_commands,

@@ -5,7 +5,8 @@ Handles memory enrichment, tool planning and execution.
 """
 
 from __future__ import annotations
-from typing import Optional, TYPE_CHECKING
+from typing import Optional, TYPE_CHECKING, Dict, Any
+import json
 
 from ..utils.redact import redact
 from ..system_prompt import build_system_prompt
@@ -20,6 +21,33 @@ from ..llm import (
     Tier,
     ToolsNotSupportedError,
 )
+
+
+def _spoken_prompt_from_tool_result(reply_text: Optional[str]) -> Optional[str]:
+    """If a tool refused with confirmation_required, extract spoken_prompt."""
+    if not reply_text:
+        return None
+    raw = reply_text.strip()
+    if "confirmation_required" not in raw and "spoken_prompt" not in raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except Exception:
+        start = raw.find("{")
+        end = raw.rfind("}")
+        if start < 0 or end <= start:
+            return None
+        try:
+            data = json.loads(raw[start : end + 1])
+        except Exception:
+            return None
+    if not isinstance(data, dict):
+        return None
+    prompt = data.get("spoken_prompt")
+    if isinstance(prompt, str) and prompt.strip():
+        return prompt.strip()
+    return None
+
 
 
 def chat_with_messages(cfg, messages, *, timeout_sec=30.0, extra_options=None,
@@ -797,6 +825,50 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
     Returns:
         Generated reply text or None
     """
+    # Spoken double-confirm: yes/no for a pending high-risk action takes
+    # priority over the normal agentic loop (and auto-executes on yes).
+    try:
+        from ..utils.spoken_confirm import get_pending, handle_spoken_reply
+
+        if get_pending() is not None:
+
+            def _confirm_execute(tool_name: str, tool_args: Dict[str, Any]):
+                return run_tool_with_retries(
+                    db=db,
+                    cfg=cfg,
+                    tool_name=tool_name,
+                    tool_args=tool_args,
+                    system_prompt="",
+                    original_prompt="",
+                    redacted_text=redact(text),
+                    max_retries=0,
+                    language=language,
+                )
+
+            spoken_reply = handle_spoken_reply(
+                text,
+                cfg=cfg,
+                execute_tool=_confirm_execute,
+            )
+            if spoken_reply:
+                debug_log(f"spoken confirm handled: {spoken_reply[:120]!r}", "safety")
+                try:
+                    print(f"\n🤖 Jarvis\n{spoken_reply}\n", flush=True)
+                except Exception:
+                    pass
+                if dialogue_memory is not None:
+                    try:
+                        if hasattr(dialogue_memory, "add_interaction"):
+                            dialogue_memory.add_interaction(text, spoken_reply)
+                        elif hasattr(dialogue_memory, "add_message"):
+                            dialogue_memory.add_message("user", text)
+                            dialogue_memory.add_message("assistant", spoken_reply)
+                    except Exception:
+                        pass
+                return spoken_reply
+    except Exception as e:
+        debug_log(f"spoken confirm handler error: {e}", "safety")
+
     # Step 1: Redact sensitive information
     redacted = redact(text)
 
@@ -1889,6 +1961,27 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                                 max_retries=1,
                                 language=language,
                             )
+                            _plan_spoken = _spoken_prompt_from_tool_result(
+                                _plan_result.reply_text
+                            )
+                            if _plan_spoken:
+                                debug_log(
+                                    f"spoken confirm challenge after plan {_name}",
+                                    "safety",
+                                )
+                                try:
+                                    print(f"\n🤖 Jarvis\n{_plan_spoken}\n", flush=True)
+                                except Exception:
+                                    pass
+                                if dialogue_memory is not None:
+                                    try:
+                                        if hasattr(dialogue_memory, "add_interaction"):
+                                            dialogue_memory.add_interaction(
+                                                redacted, _plan_spoken
+                                            )
+                                    except Exception:
+                                        pass
+                                return _plan_spoken
                             if _plan_result.reply_text:
                                 _plan_text = _maybe_digest_tool_result(
                                     cfg=cfg,
@@ -2174,6 +2267,29 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                 max_retries=1,
                 language=language,
             )
+
+            # Spoken double-confirm: speak the challenge and stop the agentic
+            # loop so the model cannot invent confirm=true on the same turn.
+            _spoken_challenge = _spoken_prompt_from_tool_result(result.reply_text)
+            if _spoken_challenge:
+                debug_log(
+                    f"spoken confirm challenge after {tool_name}: {_spoken_challenge[:100]!r}",
+                    "safety",
+                )
+                try:
+                    print(f"\n🤖 Jarvis\n{_spoken_challenge}\n", flush=True)
+                except Exception:
+                    pass
+                if dialogue_memory is not None:
+                    try:
+                        if hasattr(dialogue_memory, "add_interaction"):
+                            dialogue_memory.add_interaction(redacted, _spoken_challenge)
+                        elif hasattr(dialogue_memory, "add_message"):
+                            dialogue_memory.add_message("user", redacted)
+                            dialogue_memory.add_message("assistant", _spoken_challenge)
+                    except Exception:
+                        pass
+                return _spoken_challenge
 
             # Handle stop tool - end conversation without response
             if result.reply_text == STOP_SIGNAL:

@@ -32,6 +32,10 @@ class DummyCfg:
         self.shell_allowed_roots = []
         self.shell_allowed_commands = []
         self.require_destructive_confirm = True
+        self.require_privileged_confirm = True
+        # Unit tests that check confirm=true without speech keep this False
+        self.spoken_confirm_enabled = False
+        self.spoken_confirm_ttl_sec = 120.0
         self.file_index_enabled = True
         self.app_aliases = {}
         self.vlm_model = ""
@@ -62,8 +66,75 @@ def test_os_tools_registered():
     for name in (
         "systemInfo", "desktopContext", "windowControl", "processControl",
         "fileSearch", "shellRun", "screenUnderstand",
+        "mediaControl", "typeText", "systemPower", "systemSettings",
     ):
         assert name in BUILTIN_TOOLS
+
+
+@pytest.mark.unit
+def test_type_text_requires_text():
+    res = _run("typeText", {})
+    assert res.success is False
+    assert "text" in (res.reply_text or "").lower()
+
+
+@pytest.mark.unit
+def test_type_text_empty_rejected():
+    res = _run("typeText", {"text": ""})
+    assert res.success is False
+
+
+@pytest.mark.unit
+def test_media_control_unknown_action():
+    res = _run("mediaControl", {"action": "not_a_real_media_action"})
+    assert res.success is False
+
+
+@pytest.mark.unit
+def test_media_control_requires_action():
+    res = _run("mediaControl", {})
+    assert res.success is False
+
+
+@pytest.mark.unit
+def test_type_text_password_guard(monkeypatch):
+    from jarvis.utils import windows_desktop as win
+
+    monkeypatch.setattr(win, "IS_WINDOWS", True)
+    monkeypatch.setattr(win, "get_foreground_window_title", lambda: "Windows Security - password")
+    res = _run("typeText", {"text": "secret123"})
+    assert res.success is False
+    assert "confirm" in (res.reply_text or "").lower()
+
+
+@pytest.mark.unit
+def test_type_text_paste_mocked(monkeypatch):
+    from jarvis.utils import windows_desktop as win
+
+    monkeypatch.setattr(win, "IS_WINDOWS", True)
+    monkeypatch.setattr(win, "get_foreground_window_title", lambda: "Notepad")
+    monkeypatch.setattr(win, "_set_clipboard_text", lambda t: None)
+    monkeypatch.setattr(win, "_send_ctrl_v", lambda: None)
+    res = _run("typeText", {"text": "hello dogs", "method": "paste"})
+    assert res.success is True
+    body = (res.reply_text or "").lower()
+    assert "success" in body or '"chars"' in body or "chars" in body
+
+
+@pytest.mark.unit
+def test_media_volume_mocked(monkeypatch):
+    from jarvis.utils import windows_desktop as win
+
+    presses = []
+
+    def fake_press(vk):
+        presses.append(vk)
+
+    monkeypatch.setattr(win, "IS_WINDOWS", True)
+    monkeypatch.setattr(win, "_press_vk", fake_press)
+    res = _run("mediaControl", {"action": "volume_up", "steps": 2})
+    assert res.success is True
+    assert len(presses) == 2
 
 
 @pytest.mark.unit
@@ -158,6 +229,46 @@ def test_file_index_rebuild_and_search(tmp_path):
 @pytest.mark.unit
 def test_shell_run_blocks_danger():
     res = _run("shellRun", {"command": "rm -rf /"})
+    assert res.success is False
+    assert "hard_blocked" in (res.reply_text or "") or "block" in (res.reply_text or "").lower()
+
+
+@pytest.mark.unit
+def test_shell_firewall_requires_privileged_confirm(tmp_path):
+    cfg = DummyCfg(
+        shell_allowed_roots=[str(tmp_path)],
+        file_search_roots=[str(tmp_path)],
+        shell_allowed_commands=["netsh"],
+        require_privileged_confirm=True,
+    )
+    res = _run(
+        "shellRun",
+        {"command": "netsh advfirewall set allprofiles state off", "cwd": str(tmp_path)},
+        cfg=cfg,
+    )
+    assert res.success is False
+    body = (res.reply_text or "").lower()
+    assert "confirmation_required" in body or "confirm" in body
+    assert "administrator" in body or "privileged" in body or "firewall" in body
+
+
+@pytest.mark.unit
+def test_system_power_shutdown_requires_confirm():
+    res = _run("systemPower", {"action": "shutdown"})
+    assert res.success is False
+    assert "confirm" in (res.reply_text or "").lower()
+
+
+@pytest.mark.unit
+def test_system_settings_list():
+    res = _run("systemSettings", {"action": "list"})
+    assert res.success is True
+    assert "firewall" in (res.reply_text or "").lower() or "sound" in (res.reply_text or "").lower()
+
+
+@pytest.mark.unit
+def test_system_settings_unknown_panel():
+    res = _run("systemSettings", {"panel": "not_a_real_panel_xyz"})
     assert res.success is False
 
 

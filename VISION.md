@@ -21,3 +21,5 @@ Local, always-running Windows AI desktop companion built on [isair/jarvis](https
 ## Privacy
 
 Offline-first. Destructive actions require explicit confirmation. File access is limited to configured roots.
+
+Privileged (administrator / firewall / elevation / registry / identity) shell commands also require spoken user approval (`spoken_confirm_enabled`, default on). Jarvis asks out loud and only proceeds after you say **yes** (or cancels on **no**). Catastrophic disk/boot commands are hard-blocked even with confirmation. `systemSettings` only opens Windows Settings UI — it never applies firewall or policy changes silently. **UAC / Windows Security dialogs are never auto-approved** — if the system shows a prompt, you must click Approve or Deny yourself; Jarvis will tell you that.

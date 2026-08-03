@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import zipfile
@@ -11,6 +12,7 @@ from typing import Any, Dict, Optional
 from ..base import Tool, ToolContext
 from ..types import ToolExecutionResult
 from ...utils.file_roots import resolve_configured_roots, resolve_safe
+from ...utils.spoken_confirm import require_spoken_confirm
 
 
 class LocalFilesTool(Tool):
@@ -132,14 +134,20 @@ class LocalFilesTool(Tool):
                     return ToolExecutionResult(success=False, reply_text=f"Append failed: {e}")
 
             if operation == "delete":
-                require = getattr(context.cfg, "require_destructive_confirm", True)
-                if require and not bool(args.get("confirm")):
+                refuse = require_spoken_confirm(
+                    context.cfg,
+                    tool_name=self.name,
+                    tool_args={**args, "path": str(path_arg)},
+                    action=f"delete the file {target}",
+                    reason="File deletion is permanent for that file.",
+                    risk="destructive",
+                    kind="destructive",
+                    confirm=bool(args.get("confirm")),
+                )
+                if refuse:
                     return ToolExecutionResult(
                         success=False,
-                        reply_text=(
-                            f"Delete requires confirm=true. Candidate: {target}. "
-                            "Ask the user to confirm, then call again."
-                        ),
+                        reply_text=json.dumps(refuse, indent=2),
                     )
                 try:
                     if target.exists() and target.is_file():

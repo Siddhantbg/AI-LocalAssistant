@@ -13,6 +13,11 @@ INTENTS = {
     "find_file": ["fileSearch", "localFiles"],
     "explain_screen": ["screenshot", "screenUnderstand"],
     "run_tests": ["shellRun"],
+    "volume_media": ["mediaControl"],
+    "type_into_app": ["typeText", "windowControl"],
+    "lock_pc": ["mediaControl", "systemPower"],
+    "sleep_shutdown": ["systemPower"],
+    "open_settings": ["systemSettings"],
 }
 
 

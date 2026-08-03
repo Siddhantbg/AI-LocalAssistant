@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, Optional, Set
 
 from ..base import Tool, ToolContext
 from ..types import ToolExecutionResult
 from ...utils.file_roots import resolve_configured_roots, is_under_roots, expand_user_path
+from ...utils.safety_gate import hard_block_denial, hard_block_shell, privileged_shell_match
+from ...utils.spoken_confirm import require_spoken_confirm
+from ...utils import windows_desktop as win
 from ...debug import debug_log
 
 # First token allowlist (basename). Conservative default.
@@ -31,7 +35,10 @@ class ShellRunTool(Tool):
         return (
             "Run an allowlisted shell command in a configured project directory "
             "(git status, pytest, npm test, start dev server with timeout). "
-            "Destructive shell patterns are blocked. Long-running commands should use short timeouts."
+            "Catastrophic patterns are permanently blocked. "
+            "Admin/firewall/elevation/registry/user commands require SPOKEN user approval "
+            "(say yes/no). Prefer dedicated tools (systemPower, systemSettings, windowControl) "
+            "over privileged shell. Never set confirm=true without the user saying yes."
         )
 
     @property
@@ -42,6 +49,14 @@ class ShellRunTool(Tool):
                 "command": {"type": "string", "description": "Command line to run"},
                 "cwd": {"type": "string", "description": "Working directory (must be under allowed roots)"},
                 "timeout_sec": {"type": "number", "description": "Timeout in seconds (default 60, max 300)"},
+                "confirm": {
+                    "type": "boolean",
+                    "description": "Only after spoken user approval for privileged commands",
+                },
+                "confirm_token": {
+                    "type": "string",
+                    "description": "Token from pending spoken confirmation",
+                },
             },
             "required": ["command"],
         }
@@ -53,17 +68,37 @@ class ShellRunTool(Tool):
         if not command:
             return ToolExecutionResult(success=False, reply_text="Empty command")
 
-        # Block clearly dangerous patterns
-        lowered = command.lower()
-        blocked = [
-            "rm -rf /", "format ", "mkfs", "del /f /s", ":(){",
-            "shutdown", "reg delete", "remove-item -recurse -force c:\\",
-        ]
-        for b in blocked:
-            if b in lowered:
-                return ToolExecutionResult(success=False, reply_text=f"Blocked dangerous command pattern: {b}")
+        confirm = bool(args.get("confirm"))
 
-        # Parse first token
+        hard = hard_block_shell(command)
+        if hard:
+            return ToolExecutionResult(success=False, reply_text=hard_block_denial(command, hard))
+
+        priv = privileged_shell_match(command)
+        elev_hint = bool(
+            priv and any(
+                x in command.lower()
+                for x in ("runas", "-verb", "elevate", "advfirewall", "firewall", "netsh")
+            )
+        )
+        if priv:
+            refuse = require_spoken_confirm(
+                context.cfg,
+                tool_name=self.name,
+                tool_args=args,
+                action="run a privileged system command",
+                reason=(
+                    f"Command matches privileged/admin pattern ({priv!r}). "
+                    "This can change firewall rules, services, registry, users, or require elevation."
+                ),
+                risk="administrator",
+                kind="privileged",
+                confirm=confirm,
+                system_prompt_hint=elev_hint or True,
+            )
+            if refuse:
+                return ToolExecutionResult(success=False, reply_text=json.dumps(refuse, indent=2))
+
         try:
             if os.name == "nt":
                 parts = command.split()
@@ -96,7 +131,6 @@ class ShellRunTool(Tool):
         if cwd_arg:
             cwd = expand_user_path(str(cwd_arg)).resolve()
         else:
-            # default: first configured root or home
             cwd = roots[0] if roots else Path.home()
         if not is_under_roots(cwd, roots):
             return ToolExecutionResult(
@@ -109,8 +143,11 @@ class ShellRunTool(Tool):
         timeout = float(args.get("timeout_sec") or 60)
         timeout = max(1.0, min(timeout, 300.0))
 
-        context.user_print(f"💻 Running: {command}")
-        debug_log(f"shellRun: {command!r} cwd={cwd}", "tools")
+        if priv and confirm:
+            context.user_print(f"⚠️ Running privileged command (spoken approval): {command}")
+        else:
+            context.user_print(f"💻 Running: {command}")
+        debug_log(f"shellRun: {command!r} cwd={cwd} confirm={confirm} privileged={bool(priv)}", "tools")
         try:
             completed = subprocess.run(
                 command,
@@ -126,6 +163,15 @@ class ShellRunTool(Tool):
             text = f"exit_code={completed.returncode}\ncwd={cwd}\n--- stdout ---\n{out}"
             if err.strip():
                 text += f"\n--- stderr ---\n{err}"
+
+            if priv or elev_hint:
+                try:
+                    text += "\n\n" + win.spoken_system_prompt_notice()
+                except Exception:
+                    text += (
+                        "\n\nIf Windows shows a UAC or security prompt, "
+                        "approve or deny it on screen yourself."
+                    )
             return ToolExecutionResult(success=completed.returncode == 0, reply_text=text)
         except subprocess.TimeoutExpired:
             return ToolExecutionResult(success=False, reply_text=f"Command timed out after {timeout}s: {command}")

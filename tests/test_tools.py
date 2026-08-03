@@ -18,6 +18,9 @@ class DummyCfg:
         self.mcps = {}
         self.file_search_roots = []
         self.require_destructive_confirm = True
+        self.require_privileged_confirm = True
+        self.spoken_confirm_enabled = False
+        self.spoken_confirm_ttl_sec = 120.0
         self.file_index_enabled = False
         self.app_aliases = {}
         self.vlm_model = ""

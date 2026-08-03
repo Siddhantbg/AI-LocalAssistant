@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 from ..base import Tool, ToolContext
 from ..types import ToolExecutionResult
 from ...utils import windows_desktop as win
+from ...utils.spoken_confirm import require_spoken_confirm
 from ...debug import debug_log
 
 
@@ -215,17 +216,20 @@ class ProcessControlTool(Tool):
             data = win.list_top_processes(limit=limit, sort_by=sort_by)
             return ToolExecutionResult(success=True, reply_text=_fmt(data))
         if action == "kill":
-            require = getattr(context.cfg, "require_destructive_confirm", True)
             confirm = bool(args.get("confirm"))
-            if require and not confirm:
-                return ToolExecutionResult(
-                    success=False,
-                    reply_text=_fmt({
-                        "success": False,
-                        "error": "confirmation_required",
-                        "message": "Killing a process is destructive. Ask the user to confirm, then call again with confirm=true.",
-                    }),
-                )
+            target = args.get("name") or args.get("pid") or "process"
+            refuse = require_spoken_confirm(
+                context.cfg,
+                tool_name=self.name,
+                tool_args={**args, "action": "kill"},
+                action=f"terminate process {target}",
+                reason="Killing a process can lose unsaved work in that app.",
+                risk="destructive",
+                kind="destructive",
+                confirm=confirm,
+            )
+            if refuse:
+                return ToolExecutionResult(success=False, reply_text=_fmt(refuse))
             context.user_print("⛔ Terminating process…")
             result = win.kill_process(
                 name=args.get("name"),

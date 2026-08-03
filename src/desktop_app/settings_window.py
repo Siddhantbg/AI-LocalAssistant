@@ -387,8 +387,17 @@ def _build_field_metadata() -> List[FieldMeta]:
       "Maintain a local SQLite index for faster fileSearch",
       "desktop", "bool")
     f("require_destructive_confirm", "Confirm Destructive Actions",
-      "Require confirm=true for delete and process kill",
+      "Require confirm=true for delete, process kill, hibernate/shutdown/restart",
       "desktop", "bool")
+    f("require_privileged_confirm", "Confirm Privileged / Admin Actions",
+      "Require approval for admin, firewall, elevation, registry, user/service changes",
+      "desktop", "bool")
+    f("spoken_confirm_enabled", "Spoken Double-Confirm",
+      "High-risk actions require saying yes/no out loud; confirm=true alone is not enough",
+      "desktop", "bool")
+    f("spoken_confirm_ttl_sec", "Spoken Confirm Timeout",
+      "Seconds to wait for yes/no after Jarvis asks for confirmation",
+      "desktop", "float", min_val=15.0, max_val=600.0, step=15.0, suffix="s")
     f("shell_allowed_roots", "Shell Allowed Roots",
       "Working directories allowed for shellRun (empty = same as file search roots)",
       "desktop", "list")
